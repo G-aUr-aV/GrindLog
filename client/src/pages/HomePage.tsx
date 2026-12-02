@@ -373,7 +373,7 @@ const HomePage: React.FC = () => {
 
         {/* Weekday headers */}
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5, mb: 1 }}>
-          {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day) => (
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((day) => (
             <Typography
               key={day}
               variant="caption"
@@ -385,7 +385,7 @@ const HomePage: React.FC = () => {
                 py: 0.5,
               }}
             >
-              {day}
+              {day[0]}
             </Typography>
           ))}
         </Box>
