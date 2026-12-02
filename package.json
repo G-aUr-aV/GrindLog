@@ -14,5 +14,8 @@
   "license": "ISC",
   "devDependencies": {
     "concurrently": "^9.2.0"
+  },
+  "overrides": {
+    "shell-quote": "1.11.0"
   }
 }
