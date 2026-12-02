@@ -1,9 +1,25 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import App from './App';
+import HomePage from './pages/HomePage';
+import { problemsApi } from './services/api';
 
-test('renders learn react link', () => {
-  render(<App />);
-  const linkElement = screen.getByText(/learn react/i);
-  expect(linkElement).toBeInTheDocument();
+class ResizeObserverFixture {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+global.ResizeObserver = ResizeObserverFixture;
+
+jest.mock('./services/api', () => ({
+  problemsApi: {
+    getProblems: jest.fn(),
+  },
+}));
+
+test('loads the dashboard and asks for logged problems', async () => {
+  (problemsApi.getProblems as jest.Mock).mockResolvedValue({ success: true, data: {} });
+  render(<HomePage />);
+  expect(await screen.findByRole('heading', { name: 'GrindLog' })).toBeInTheDocument();
+  expect(problemsApi.getProblems).toHaveBeenCalledTimes(1);
 });
