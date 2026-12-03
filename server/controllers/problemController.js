@@ -44,6 +44,9 @@ const addProblem = async (req, res) => {
 const getProblems = async (req, res) => {
   try {
     const { platform } = req.query;
+    if (platform !== undefined && typeof platform !== 'string') {
+      return res.status(400).json({ success: false, message: 'Platform must be a single value' });
+    }
 
     const filter = platform && platform !== 'all' ? { platform } : {};
 

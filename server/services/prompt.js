@@ -5,7 +5,7 @@ const getAnalysisPrompt = (problemList, { startDate, endDate } = {}) => {
     if (startDate && endDate) {
         const start = new Date(startDate);
         const end = new Date(endDate);
-        const options = { year: 'numeric', month: 'long', day: 'numeric' };
+        const options = { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' };
         // Add 1 to include both start and end dates
         days = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;
         timePeriod = `between ${start.toLocaleDateString(undefined, options)} and ${end.toLocaleDateString(undefined, options)}`;

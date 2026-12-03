@@ -29,6 +29,7 @@ jobs:
       - run: npm ci --prefix client --ignore-scripts
       - run: npm ci --prefix server --ignore-scripts
       - run: git ls-files -z -- 'server/*.js' | xargs -0 -r -n 1 node --check
+      - run: node --test server/test/*.test.js
       - name: Build client
         # Create React App emits existing lint warnings during the production build.
         run: npm run build --prefix client
