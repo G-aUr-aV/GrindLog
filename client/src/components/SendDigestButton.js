@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Button, CircularProgress, Snackbar, Dialog, DialogActions, DialogContent, DialogTitle, Box, Typography, IconButton, Stack, Divider } from '@mui/material';
 import MuiAlert from '@mui/material/Alert';
 import EmailIcon from '@mui/icons-material/Email';
+import { API_BASE_URL } from '../services/api';
 import { format, addMonths, subMonths, startOfMonth, endOfMonth, eachDayOfInterval, startOfWeek, endOfWeek, isSameMonth, isSameDay, isWithinInterval, subDays } from 'date-fns';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
@@ -79,10 +80,13 @@ const SendDigestButton = () => {
     setLoading(true);
     handleCloseDialog();
     try {
-      const response = await fetch('http://localhost:5000/api/digest/send', {
+      const response = await fetch(`${API_BASE_URL.replace(/\/$/, '')}/digest/send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ startDate, endDate }),
+        body: JSON.stringify({
+          startDate: format(startDate, 'yyyy-MM-dd'),
+          endDate: format(endDate, 'yyyy-MM-dd'),
+        }),
       });
 
       const data = await response.json();

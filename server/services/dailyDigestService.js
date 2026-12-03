@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const nodemailer = require('nodemailer');
 const puppeteer = require('puppeteer');
+const sanitizeHtml = require('sanitize-html');
 const fs = require('fs').promises;
 const Problem = require('../models/Problem'); // Import the Problem model
 const path = require('path');
@@ -9,6 +10,11 @@ const { analyzeSolvedProblems } = require('./llmService');
 // --- Configuration ---
 // Path to a file to track the last time the job ran, preventing multiple runs per day.
 const LAST_RUN_FILE = path.join(__dirname, '..', '.last_run_daily_digest');
+const reportTags = ['h2', 'h3', 'h4', 'p', 'ul', 'ol', 'li', 'strong', 'em', 'br'];
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => htmlEntities[char]);
+
+let activeDigest;
 
 
 /**
@@ -74,8 +80,10 @@ const getSolvedDataForUser = async (user, { startDate, endDate }) => {
 
   if (startDate && endDate) {
     queryStart = new Date(startDate);
+    queryStart.setUTCHours(0, 0, 0, 0);
     queryEnd = new Date(endDate);
-    queryEnd.setUTCHours(23, 59, 59, 999); // Ensure the entire end day is included
+    queryEnd.setUTCHours(0, 0, 0, 0);
+    queryEnd.setUTCDate(queryEnd.getUTCDate() + 1);
   } else {
     // Default to 'yesterday' for automatic cron job
     const range = getDateRangeFromTimeframe('yesterday');
@@ -111,15 +119,14 @@ const getSolvedDataForUser = async (user, { startDate, endDate }) => {
  */
 const generatePdfReport = async (user, data, analysisHtml, { startDate, endDate }) => {
     console.log(`Generating PDF for ${user.email}...`);
-    const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
-    const page = await browser.newPage();
-
+    const name = escapeHtml(user.name);
+    const analysis = sanitizeHtml(analysisHtml, { allowedTags: reportTags, allowedAttributes: {} });
     let dateRangeString = "yesterday";
     if (startDate && endDate) {
         const start = new Date(startDate);
         const end = new Date(endDate);
-        const options = { year: 'numeric', month: 'long', day: 'numeric' };
-        if (start.toDateString() === end.toDateString()) {
+        const options = { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' };
+        if (start.toISOString() === end.toISOString()) {
             dateRangeString = `on ${start.toLocaleDateString(undefined, options)}`;
         } else {
             dateRangeString = `from ${start.toLocaleDateString(undefined, options)} to ${end.toLocaleDateString(undefined, options)}`;
@@ -130,6 +137,7 @@ const generatePdfReport = async (user, data, analysisHtml, { startDate, endDate 
     const htmlContent = `
         <html>
             <head>
+                <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
                 <style>
                     body { font-family: 'Helvetica Neue', Arial, sans-serif; padding: 40px; color: #333; }
                     h1, h2, h3 { color: #2c3e50; }
@@ -141,29 +149,35 @@ const generatePdfReport = async (user, data, analysisHtml, { startDate, endDate 
                 </style>
             </head>
             <body>
-                <h1>Daily Progress Report for ${user.name}</h1>
+                <h1>Daily Progress Report for ${name}</h1>
                 <div class="summary">
-                    <h2>Hi ${user.name}, here's your summary for ${dateRangeString}!</h2>
+                    <h2>Hi ${name}, here's your summary for ${dateRangeString}!</h2>
                     <p>Total questions solved: <strong>${data.totalSolved}</strong></p>
                 </div>
                 <div class="analysis">
-                    ${analysisHtml}
+                    ${analysis}
                 </div>
                 <div class="questions">
                     <h2>Solved Questions:</h2>
                     <ul>
-                        ${data.questions.map(q => `<li><strong>${q.title}</strong> (${q.platform})</li>`).join('')}
+                        ${data.questions.map(q => `<li><strong>${escapeHtml(q.title)}</strong> (${escapeHtml(q.platform)})</li>`).join('')}
                     </ul>
                 </div>
             </body>
         </html>
     `;
 
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
-    const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true });
-    await browser.close();
-    console.log(`PDF generated for ${user.email}.`);
-    return pdfBuffer;
+    const browser = await puppeteer.launch({ args: ['--no-sandbox'] });
+    try {
+        const page = await browser.newPage();
+        await page.setJavaScriptEnabled(false);
+        await page.setContent(htmlContent, { waitUntil: 'load' });
+        const pdfBuffer = await page.pdf({ format: 'A4', printBackground: true });
+        console.log(`PDF generated for ${user.email}.`);
+        return pdfBuffer;
+    } finally {
+        await browser.close();
+    }
 };
 
 // --- Email Service ---
@@ -193,7 +207,7 @@ const sendEmail = async (user, pdfBuffer) => {
         from: `"GrindLog Daily Digest" <${process.env.EMAIL_USER}>`,
         to: user.email,
         subject: 'Your Daily Question Summary!',
-        html: `<p>Hi ${user.name},</p><p>Your daily progress report is attached. Keep up the great work!</p>`,
+        html: `<p>Hi ${escapeHtml(user.name)},</p><p>Your daily progress report is attached. Keep up the great work!</p>`,
         attachments: [{
             filename: `daily-summary-${new Date().toISOString().split('T')[0]}.pdf`,
             content: pdfBuffer,
@@ -233,7 +247,7 @@ const sendMotivationalEmail = async (user) => {
         from: `"GrindLog Daily Digest" <${process.env.EMAIL_USER}>`,
         to: user.email,
         subject: 'A little motivation for your coding journey! 💪',
-        html: `<p>Hi ${user.name},</p><p>We noticed you didn't log any problems yesterday. Consistency is key to success! Why not try solving just one problem today to get back on track?</p><p>Keep grinding!</p>`,
+        html: `<p>Hi ${escapeHtml(user.name)},</p><p>We noticed you didn't log any problems yesterday. Consistency is key to success! Why not try solving just one problem today to get back on track?</p><p>Keep grinding!</p>`,
     };
 
     try {
@@ -294,20 +308,30 @@ const runDailyDigest = async (options = {}) => {
     console.log('Daily digest job finished.');
 };
 
+function startDailyDigest(options) {
+    if (activeDigest) return null;
+    activeDigest = runDailyDigest(options).finally(() => {
+        activeDigest = null;
+    });
+    return activeDigest;
+}
+
+const logDigestError = error => console.error('Daily digest failed:', error);
+
 const initializeDailyDigestService = () => {
     // Schedule to run every day at 8:00 AM.
-    cron.schedule('0 8 * * *', runDailyDigest, { timezone: "America/New_York" });
+    cron.schedule('0 8 * * *', () => startDailyDigest()?.catch(logDigestError), { timezone: 'America/New_York' });
     console.log('Daily digest service scheduled to run every day at 8:00 AM.');
 
     // To meet the "run as soon as the app starts" requirement, we check if it has run today.
     (async () => {
         if (!(await hasRunToday())) {
             console.log('Initial run: Daily digest has not run today. Starting now...');
-            await runDailyDigest();
+            await startDailyDigest();
         } else {
             console.log('Initial check: Daily digest has already run today. Skipping.');
         }
-    })();
+    })().catch(logDigestError);
 };
 
-module.exports = { initializeDailyDigestService, runDailyDigest };
+module.exports = { initializeDailyDigestService, startDailyDigest };
